@@ -1,0 +1,73 @@
+package com.julyun.TwitterClone.controller;
+
+import com.julyun.TwitterClone.exception.BadRequestException;
+import com.julyun.TwitterClone.exception.ResourceNotFoundException;
+import com.julyun.TwitterClone.service.FileUploadService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.UrlResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/upload")
+@RequiredArgsConstructor
+public class FileUploadController {
+
+    private final FileUploadService fileUploadService;
+
+    @Value("${file.upload-dir}")
+    private String uploadDir;
+
+    /**
+     * 프로필 이미지 업로드
+     */
+    @PostMapping("/profile")
+    public ResponseEntity<Map<String, String>> uploadProfileImage(
+            @RequestParam("image") MultipartFile file
+    ) throws IOException {
+        // 파일이 비어있는지 확인
+        if (file.isEmpty()) {
+            throw new BadRequestException("업로드할 파일을 선택해주세요.");
+        }
+        String fileUrl = fileUploadService.uploadProfileImage(file);
+        return ResponseEntity.ok(Map.of("imageUrl", fileUrl));
+    }
+
+    /**
+     * 업로드된 이미지 서빙
+     */
+    @GetMapping("/profiles/{filename:.+}")
+    public ResponseEntity<Resource> serveFile(@PathVariable String filename) {
+        try {
+            Path filePath = Paths.get(uploadDir).resolve(filename).normalize();
+            Resource resource = new UrlResource(filePath.toUri());
+
+            if (!resource.exists() || !resource.isReadable()) {
+                throw new ResourceNotFoundException("파일을 찾을 수 없거나 읽을 수 없습니다: " + filename);
+            }
+
+            // Content-Type 자동 감지
+            String contentType = Files.probeContentType(filePath);
+            if (contentType == null) {
+                contentType = "application/octet-stream";
+            }
+
+            return ResponseEntity.ok()
+                    .contentType(MediaType.parseMediaType(contentType))
+                    .body(resource);
+        } catch (IOException e) { // MalformedURLException을 IOException이 포함하므로 IOException만 catch합니다.
+            throw new ResourceNotFoundException("파일을 읽는 중 오류가 발생했습니다: " + filename);
+        }
+    }
+}
+
